@@ -3,11 +3,14 @@ import { useToastContext } from '../../context/ToastContext'
 import { getAllPlaylists } from '../../api/playlist.api'
 import PlaylistCard from '../../components/channel/PlaylistCard'
 import VideoCardSkeleton from '../../components/video/VideoCardSkeleton'
+import type { RootState } from '../../app/store'
+import { useAppSelector } from '../../app/hooks'
 
 const AllPlaylist = () => {
     const [allPlaylists, setAllPlaylists] = useState<any[]>([])
     const [isLoading, setIsLoading] = useState(true)
     const toast = useToastContext()
+    const username  = useAppSelector((state: RootState) => state.auth.user?.username)
 
     useEffect(() => {
         const fetchPlaylists = async () => {
@@ -34,16 +37,16 @@ const AllPlaylist = () => {
             ))
             ) :( <>{allPlaylists && allPlaylists.map((playlist) => (
             <PlaylistCard 
-                key={playlist._id}
+                key={playlist.id}
                 thumbnail={playlist.thumbnail}
                 videosCount={playlist.videosCount}
                 createdAt={playlist.createdAt}
                 title={playlist.name}
                 isPrivate={playlist?.isPrivate}
-                fullname={playlist?.owner?.fullname}
-                username={playlist?.owner?.username}
-                playlistId={playlist._id}
-                isUserPlaylist={playlist?.owner?.fullname ? false : true}
+                fullname={playlist?.owner?.username === username ? null : playlist?.owner?.fullname}
+                username={playlist?.owner?.username === username ? null : playlist?.owner?.username}
+                playlistId={playlist.id}
+                isUserPlaylist={playlist?.owner?.username === username ? true : false}
             />
         ))}</>)}
     </div>

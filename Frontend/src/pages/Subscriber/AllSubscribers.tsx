@@ -11,7 +11,7 @@ interface subscriberDetails {
   subscriberId: string
   username: string
   avatar: string
-  _id: string
+  id: string
   videos: any[]
 }
 
@@ -63,7 +63,7 @@ return (
       ))
     ) : (
       subscribers?.map((subscriber) => (
-        <div key={subscriber._id}>
+        <div key={subscriber.id}>
           <div className="flex gap-3 items-center p-1">
             <img
               src={subscriber.avatar || profile}
@@ -79,7 +79,7 @@ return (
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 min-w-[80vw] p-1">
             {subscriber?.videos.map((video) => (
               <VideoCard
-                key={video._id}
+                key={video.id}
                 fullname={subscriber.fullname}
                 username={subscriber.username}
                 thumbnail={video.thumbnail}
@@ -89,7 +89,7 @@ return (
                 views={video.views}
                 createdAt={video.createdAt}
                 duration={video.duration}
-                videoId={video._id}
+                videoId={video.id}
               />
             ))}
           </div>

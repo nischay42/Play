@@ -14,7 +14,7 @@ interface Owner {
   avatar: string
   fullname: string
   username: string
-  _id: string
+  id: string
   isUser: boolean
 }
 
@@ -25,7 +25,7 @@ type PlaylistPayload = {
   owner: Owner
   videos: any[]
   description: string
-  _id: string
+  id: string
 }
 
 const PlaylistDetail = () => {
@@ -153,7 +153,7 @@ const PlaylistDetail = () => {
     }
 
     const firstVideo = playlist.videos[0]
-    navigate(`/watch?v=${firstVideo._id}${playlistQuery}`)
+    navigate(`/watch?v=${firstVideo.id}${playlistQuery}`)
   }
 
   // Handle video click
@@ -248,8 +248,8 @@ const PlaylistDetail = () => {
         {playlist?.videos && playlist.videos.length > 0 ? (
           playlist.videos.map((video) => (
             <div 
-              key={video._id}
-              onClick={() => handleVideoClick(video._id)}
+              key={video.id}
+              onClick={() => handleVideoClick(video.id)}
             >
               <WatchVideoCard
                 fullname={video.owner.fullname}
@@ -261,9 +261,9 @@ const PlaylistDetail = () => {
                 title={video.title}
                 views={video.views}
                 createdAt={video.createdAt}
-                videoId={video._id}
+                videoId={video.id}
                 isPlaylistViewCard={true}
-                playlistId={playlist?._id}
+                playlistId={playlist?.id}
                 isUserPlaylist={(playlist?.owner.username) === username}
               />
             </div>

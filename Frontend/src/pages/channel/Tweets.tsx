@@ -83,13 +83,13 @@ const Tweets = () => {
         {tweets && 
             tweets.map((tweet) => (
               <TweetCard 
-                key={tweet._id}
+                key={tweet.id}
                 fullname={tweet.owner.fullname}
                 username={tweet.owner.username}
                 content={tweet.content}
                 createdAt={tweet.createdAt}
                 avatar={tweet.owner?.avatar}
-                tweetId={tweet._id}
+                tweetId={tweet.id}
               />
             ))
           }

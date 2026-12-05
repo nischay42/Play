@@ -192,7 +192,7 @@ const VideoPlayerDetails = ({
             
             // update local state immediately
             setPlaylists(prev => prev.map(playlist => 
-                playlist._id === playlistId 
+                playlist.id === playlistId 
                     ? { 
                         ...playlist, 
                         isVideoInPlaylist: !isCurrentlyInPlaylist,
@@ -329,14 +329,14 @@ const VideoPlayerDetails = ({
                             ) : (
                                 playlists.map((playlist) => (
                                     <label 
-                                        key={playlist._id}
+                                        key={playlist.id}
                                         className="flex items-center gap-3 cursor-pointer hover:bg-gray-800 p-2 rounded transition-colors"
                                     >
                                         <input 
                                             type='checkbox' 
                                             checked={playlist.isVideoInPlaylist}
                                             onChange={() => handleTogglePlaylist(
-                                                playlist._id,          
+                                                playlist.id,          
                                                 playlist.isVideoInPlaylist 
                                             )}
                                             className='h-4 w-4 accent-[#AE7AFF] cursor-pointer' 

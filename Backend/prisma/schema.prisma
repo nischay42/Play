@@ -1,0 +1,209 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id             String          @id @default(uuid())
+  username       String          @unique
+  email          String          @unique
+  fullname       String
+  avatar         String?
+  coverImage     String?
+  password       String
+  refreshToken   String?
+
+  watchHistory   WatchHistory[]
+  watchLater     WatchLater[]
+  savedPlaylists SavedPlaylist[]
+  videos         Video[]
+  playlist       Playlist[]
+  comment        Comment[]
+  reaction       Reaction[]
+  subscriber     Subscription[]  @relation("Subscribers")
+  channel        Subscription[]  @relation("SubscribedTo")
+  tweet          Tweet[]
+  views          VideoView[]
+
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([fullname])
+}
+
+model Video {
+  id             String          @id @default(uuid())
+  videoFile      String
+  thumbnail      String
+  title          String
+  description    String
+  duration       String
+  isPublished    Boolean         @default(false)
+  category       String
+  viewCount      Int             @default(0)
+   
+  ownerId        String
+  owner          User            @relation(fields: [ownerId], references: [id])
+   
+  watchHistory   WatchHistory[]
+  watchLater     WatchLater[]
+  inPlaylists    PlaylistVideo[]
+  comment        Comment[]
+  reaction       Reaction[]
+  views          VideoView[]
+   
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([title, description])
+}
+
+model WatchHistory {
+  id             String          @id @default(uuid())
+  watchedAt      DateTime        @default(now())
+
+  userId         String
+  user           User            @relation(fields: [userId], references: [id])
+  videoId        String
+  video          Video           @relation(fields: [videoId], references: [id])
+}
+
+model WatchLater {
+  id             String          @id @default(uuid())
+  addedAt        DateTime        @default(now())
+
+  userId         String
+  user           User            @relation(fields: [userId], references: [id])
+  videoId        String
+  video          Video           @relation(fields: [videoId], references: [id])
+}
+
+model VideoView {
+  id             String          @id @default(uuid())
+
+  videoId        String
+  userId         String?
+
+  video          Video           @relation(fields: [videoId], references: [id])
+  user           User?           @relation(fields: [userId], references: [id])
+
+  ip             String?
+  totalWatchTime Int             @default(0)
+  createdAt      DateTime        @default(now()) // how to make data delets in 30 days
+}
+
+model Comment {
+  id             String          @id @default(uuid())
+  content        String
+
+  ownerId        String
+  videoId        String
+
+  owner          User            @relation(fields: [ownerId], references: [id])
+  video          Video           @relation(fields: [videoId], references: [id])
+
+  reaction       Reaction[]
+
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+enum likeDislike {
+  like
+  dislike
+}
+
+model Reaction {
+  id             String          @id @default(uuid())
+  reactionType   likeDislike
+
+  ownerId        String
+  videoId        String?
+  commentId      String?
+  tweetId        String?
+
+  owner          User            @relation(fields: [ownerId], references: [id])
+  video          Video?          @relation(fields: [videoId], references: [id])
+  comment        Comment?        @relation(fields: [commentId], references: [id])
+  tweet          Tweet?          @relation(fields: [tweetId], references: [id])
+
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@unique([ownerId, videoId])
+  @@unique([ownerId, commentId])
+  @@unique([ownerId, tweetId])
+}
+
+model Playlist {
+  id             String          @id @default(uuid())
+  name           String
+  description    String?
+  isPrivate      Boolean         @default(true)
+
+  ownerId        String
+  owner          User            @relation(fields: [ownerId], references: [id])
+
+  videos         PlaylistVideo[]
+  savedBy        SavedPlaylist[]
+
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+model PlaylistVideo {
+  id             String          @id @default(uuid())
+  addedAt        DateTime        @default(now())
+
+  playlistId     String
+  videoId        String
+
+  playlist       Playlist        @relation(fields: [playlistId], references: [id])
+  video          Video           @relation(fields: [videoId], references: [id])
+
+  @@unique([playlistId, videoId])
+}
+
+model SavedPlaylist {
+  id             String          @id @default(uuid())
+  savedAt        DateTime        @default(now())
+
+  userId         String
+  playlistId     String
+
+  user           User            @relation(fields: [userId], references: [id])
+  playlist       Playlist        @relation(fields: [playlistId], references: [id])
+
+  @@unique([userId, playlistId])
+}
+
+model Subscription {
+  id             String          @id @default(uuid())
+
+  subscriberId   String
+  channelId      String
+
+  subscriber     User            @relation("Subscribers", fields: [subscriberId], references: [id])
+  channel        User            @relation("SubscribedTo", fields: [channelId], references: [id])
+ 
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@unique([subscriberId, channelId])
+}
+
+model Tweet {
+  id             String          @id @default(uuid())
+  content        String
+
+  ownerId        String
+  owner          User            @relation(fields: [ownerId], references: [id])
+
+  reaction       Reaction[]
+
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}

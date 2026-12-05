@@ -1,54 +1,30 @@
 import dotenv from 'dotenv'
-import connectDB from "./db/index.js";
+import db from "./db/db.js";
 import { app } from './app.js';
 
-dotenv.config({ 
-    path: './.env'  
+dotenv.config({
+    path: './.env'
 })
 
-connectDB()
-.then(() => {
-    app.on("error", () => {
-            console.log('Error: ', error);
-            throw error
-        })
-})
-.then(() => {
-    app.listen(process.env.PORT || 8000, () => {
-        console.log(`Server is running at port : ${process.env.PORT}`)
-    })
-})
-.catch((err) => {
-    console.log("MONGO db connection failed !!! ", err);
-})
+const PORT = process.env.PORT || 8000
 
-
-
-
-
-
-
-
-
-/*
-import express from "express"
-const app = express()
-
-;( async () => {
+const startServer = async () => {
     try {
-        await mongoose.connect(`${process.env.MONGODB_URL}/${DB_NAME}`)
-        app.on("error", () => {
-            console.log('Error: ', error);
-            throw error
+        await db.$connect()
+        console.log("Postgres connected")
+
+        const server = app.listen(PORT, () => {
+            console.log(`Server is running at port : ${PORT}`)
         })
 
-        app.listen(process.env.PORT, () => {
-            console.log(`App is listening on port ${process.env.PORT}`);
+        server.on("error", (error) => {
+            console.log('Server error: ', error)
+            process.exit(1)
         })
-
     } catch (error) {
-        console.log("Error: ", error)
-        throw error
+        console.log("Postgres connection failed !!! ", error)
+        process.exit(1)
     }
-})()
-*/
+}
+
+startServer()

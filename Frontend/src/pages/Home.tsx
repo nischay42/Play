@@ -6,6 +6,8 @@ import { ChevronRight, ChevronLeft } from 'lucide-react';
 import { getPublicPlaylists } from "../api/playlist.api";
 import PlaylistCard from "../components/channel/PlaylistCard";
 import VideoCardSkeleton from "../components/video/VideoCardSkeleton";
+import type { RootState } from '../app/store'
+import { useAppSelector } from '../app/hooks'
 
 const Home = () => {
   const [videos, setVideos] = useState<any[]>([])
@@ -23,6 +25,7 @@ const Home = () => {
   const [loadingMore, setLoadingMore] = useState(false)
   const observerRef = useRef<IntersectionObserver | null>(null)
   const isInitialLoadRef = useRef(true)
+  const username  = useAppSelector((state: RootState) => state.auth.user?.username)
 
   const videoCategory = [
    "All",
@@ -261,7 +264,7 @@ const Home = () => {
               if (item.itemType === 'video') {
                 return (
                   <div 
-                    key={`video-${item._id}-${index}`}
+                    key={`video-${item.id}-${index}`}
                     ref={isLastItem ? lastItemCallback : null}
                   >
                     <VideoCard
@@ -274,17 +277,18 @@ const Home = () => {
                       views={item.views}
                       createdAt={item.createdAt}
                       duration={item.duration}
-                      videoId={item._id}
+                      videoId={item.id}
                     />
                   </div>
                 )
               } else {
                 return (
                   <div 
-                    key={`playlist-${item._id}-${index}`}
+                    key={`playlist-${item.id}-${index}`}
                     ref={isLastItem ? lastItemCallback : null}
                   >
                     <PlaylistCard 
+                      key={item.id}
                       thumbnail={item.thumbnail}
                       videosCount={item.videosCount}
                       createdAt={item.createdAt}
@@ -292,8 +296,8 @@ const Home = () => {
                       isPrivate={item?.isPrivate}
                       fullname={item?.ownerFullname}
                       username={item?.ownerUsername}
-                      playlistId={item._id}
-                      isUserPlaylist={false}
+                      playlistId={item.id}
+                      isUserPlaylist={item?.ownerUsername === username ? true : false}
                     />
                   </div>
                 )

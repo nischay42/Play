@@ -1,82 +1,58 @@
-import mongoose, { isValidObjectId } from "mongoose";
-import { Comment } from "../models/comment.model.js";
 import { ApiError } from "../utils/apiError.js";
 import { ApiResponse } from "../utils/apiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { Video } from "../models/video.model.js";
-import { Like } from "../models/like.model.js";
+import db from "../db/db.js";
 
 const getVideoComments = asyncHandler(async (req, res) => {
   
    const {videoId} = req.params
    const {page=1, limit=10} = req.query
 
-   if (!isValidObjectId(videoId)) {
-     throw new ApiError(400, "video Id is missing")
+   if (!videoId) {
+     throw new ApiError(400, "video Id is missing");
    }
 
-   const video = await Video.findById(videoId)
+   const video = await db.video.findUnique({
+     where: { id: videoId },
+   });
+   
    if (!video) {
-      throw new ApiError(400, "Video not found")
+     throw new ApiError(400, "Video not found");
    }
 
    const skip = (parseInt(page) - 1) * parseInt(limit);
    
-   const comments = await Comment.aggregate([
-     {
-        $match: {
-           video: new mongoose.Types.ObjectId(videoId)
-        }
-     },
-     {
-        $lookup: {
-           from: "users",
-           localField: "owner",
-           foreignField: "_id",
-           as: "owner"
-        }
-     },
-     {
-        $unwind: "$owner"
-     },
-     {
-         $addFields: {
-            isVideoOwner: {
-               $eq: ["$owner._id", video.owner]
-            }
-         }
-     },
-     {
-         $project: {
-            createdAt: 1,
-            content: 1,
-            isVideoOwner: 1,
-            _id: 1,
-             owner: {
-              fullname: "$owner.fullname",
-              avatar: "$owner.avatar",
-              username: "$owner.username",
-            }
-         }
-      },
-     {
-         $sort: { createdAt: -1 }
-     },
-     {
-         $facet: {
-            paginatedComments: [
-               { $skip: skip },
-               { $limit: parseInt(limit) }
-            ],
-            totalCount: [
-               { $count: "count"}
-            ]
-         }
-     },
-     
-  ])
-  const paginatedComments = comments?.[0]?.paginatedComments ?? []
-  const totalComments = comments[0]?.totalCount?.[0]?.count || 0
+   const [comments, totalComments] = await Promise.all([
+   
+      await db.comment.findMany({
+        where: { videoId },
+        orderBy: { createdAt: "desc" },
+        skip,
+        take: parseInt(limit),
+        select: {
+          id: true,
+          content: true,
+          createdAt: true,
+          owner: {
+            select: {
+              id: true,
+              fullname: true,
+              avatar: true,
+              username: true,
+            },
+          },
+        },
+      }),
+
+      await db.comment.count({
+         where: { videoId }
+      }),
+   ])
+
+   const paginatedComments = comments.map((c) => ({
+      ...c,
+      isVideoOwner: c.owner.id === video.ownerId,
+   }));
 
   return res
       .status(200)
@@ -99,16 +75,18 @@ const addComment = asyncHandler(async (req, res) => {
    
    const { videoId } = req.params
    const { content } = req.body
-   const userId = req.user?._id
+   const userId = req.user?.id
 
-   if(!isValidObjectId(videoId) || !content) {
+   if(!videoId || !content) {
       throw new ApiError(400, "Content or videoId missing")
    }
 
-   const comment = await Comment.create({
-      content,
-      video: videoId,
-      owner: userId
+   const comment = await db.comment.create({
+      data: {
+         content: content.toString(),
+         ownerId: userId,
+         videoId,
+      }
    })
 
    return res
@@ -127,25 +105,24 @@ const updateComment = asyncHandler(async (req, res) => {
    const { commentId } = req.params
    const { content } = req.body
 
-   if (!isValidObjectId(commentId) || !content) {
+   if (!commentId || !content) {
       throw new ApiError(400, "comment ID or content is missing")
    }
 
-   const comment = await Comment.findById(commentId)
+   const comment = await db.comment.findFirst({ where: {id: commentId } })
 
    if (!comment) {
       throw new ApiError(404, "Comment not found")
    }
 
-   if (comment.owner.toString() !== req.user._id.toString()) {
+   if (comment.ownerId.toString() !== req.user.id.toString()) {
       throw new ApiError(403, "You are not allowed to edit this comment")
    }
    
-   const updatedComment = await Comment.findByIdAndUpdate(
-      commentId,
-      { $set: { content } },
-      { new: true }
-   )
+   const updatedComment = await db.comment.update({
+      where: { id: commentId },
+      data: { content }
+   })
 
    return res
       .status(200)
@@ -156,29 +133,29 @@ const updateComment = asyncHandler(async (req, res) => {
 })
 
 const deleteComment = asyncHandler(async (req, res) => {
-   const userId = req.user._id
+   const userId = req.user.id
    const { commentId } = req.params
 
-   if (!isValidObjectId(commentId)) {
+   if (!commentId) {
       throw new ApiError(400, "comment Id is missing")
    }
 
-   if (!isValidObjectId(userId)) {
+   if (!userId) {
        throw new ApiError(400, "User Id is missing")
    }
 
-   const comment =  await Comment.findById(commentId)
+   const comment =  await db.comment.findFirst({ where: { id:  commentId } })
 
    if (!comment) {
       throw new ApiError(404, "comment not found")
    }
 
-   if (comment.owner.toString() !== userId.toString()) {
+   if (comment.ownerId.toString() !== userId.toString()) {
       throw new ApiError(403, "You are not allowed to delete this comment")
    }
 
-   await Like.deleteMany({ comment: commentId })
-   await Comment.findByIdAndDelete(commentId)
+   await db.reaction.deleteMany({ where: { commentId } })
+   await db.comment.delete({ where: { id: commentId } })
 
    return res
       .status(200)

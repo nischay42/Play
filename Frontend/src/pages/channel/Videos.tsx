@@ -5,7 +5,8 @@ import { getChannelVideo } from "../../api/dashboard.api"
 import VideoCardSkeleton from "../../components/video/VideoCardSkeleton"
 
 type ChannelContext = {
-  channelId: string
+  channelId: string,
+  username: string
 }
 
 const filters = [
@@ -15,7 +16,7 @@ const filters = [
 
 const Videos = () => {
   const [active, setActive] = useState("Previously uploaded")
-  const { channelId } = useOutletContext<ChannelContext>()
+  const { channelId, username } = useOutletContext<ChannelContext>()
   const [videos, setVideos] = useState<any[]>([])
   const [sortType, setSortType] = useState('desc')
   const [isLoading, setIsLoading] = useState(true)
@@ -35,7 +36,7 @@ const Videos = () => {
       }
     } 
     fetchVideo()
-  }, [channelId, sortType])
+  }, [channelId, sortType, username])  
   
   const handleFilterChange = (filter: typeof filters[0]) => {
     setActive(filter.label)
@@ -71,7 +72,7 @@ const Videos = () => {
             ))
             ):( <>{videos && videos.map((video) => (
               <VideoCard
-              key={video._id}
+              key={video.id}
               fullname={video.owner.fullname}
               thumbnail={video.thumbnail}
               avatar={video.owner.avatar}
@@ -80,7 +81,7 @@ const Videos = () => {
               views={video.views}
               createdAt={video.createdAt}
               duration={video.duration}
-              videoId={video._id}
+              videoId={video.id}
               />
         ))}</>)}
       </div>

@@ -10,7 +10,7 @@ import { type RootState } from '../app/store'
 import ToggleSwitch from '../components/ToggleSwitch'
 
 interface Video {
-  _id: string
+  id: string
   title: string
   thumbnail: string
   views: number
@@ -71,7 +71,7 @@ const Dashboard = () => {
     try {
       await togglePublisherStatus(videoId, !currentStatus)      
       setVideos(videos.map(v => 
-        v._id === videoId ? { ...v, isPublished: !currentStatus } : v
+        v.id === videoId ? { ...v, isPublished: !currentStatus } : v
       ))
     } catch (error) {
       toast.error('Failed to toggle publish status')
@@ -83,7 +83,7 @@ const Dashboard = () => {
     
     try {
       await deleteVideo(videoId)
-      setVideos(videos.filter(v => v._id !== videoId))
+      setVideos(videos.filter(v => v.id !== videoId))
       toast.success('Video deleted successfully')
     } catch (error) {
       toast.error('Failed to delete video')
@@ -178,12 +178,12 @@ const Dashboard = () => {
             </div>
           ) : (
             videos.map((video) => (
-              <div key={video._id} className="grid grid-cols-12 gap-4 px-6 items-center hover:bg-gray-900/50 transition-colors">
+              <div key={video.id} className="grid grid-cols-12 gap-4 px-6 items-center hover:bg-gray-900/50 transition-colors">
                 {/* Toggle Switch */}
                 <div className="col-span-1">
                   <ToggleSwitch 
                     checked={video.isPublished}
-                    onChange={() => handleTogglePublish(video._id, video.isPublished)}
+                    onChange={() => handleTogglePublish(video.id, video.isPublished)}
                   />
                 </div>
 
@@ -223,14 +223,14 @@ const Dashboard = () => {
                 {/* Actions */}
                 <div className="col-span-2 flex items-center justify-end gap-2">
                   <button
-                    onClick={() => handleDelete(video._id)}
+                    onClick={() => handleDelete(video.id)}
                     className="p-2 hover:bg-gray-800 rounded transition-colors"
                     title="Delete"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
                   <button
-                    // onClick={() => handleEdit(video._id)}
+                    // onClick={() => handleEdit(video.id)}
                     className="p-2 hover:bg-gray-800 rounded transition-colors"
                     title="Edit"
                   >

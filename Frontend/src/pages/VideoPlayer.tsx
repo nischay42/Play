@@ -19,7 +19,7 @@ interface VideoPayload {
     avatar: string
     fullname: string
     username:  string
-    _id: string
+    id: string
   }
   views: string
   videoFile: string
@@ -28,11 +28,11 @@ interface VideoPayload {
   description: string
   createdAt: string
   duration: string
-  _id: string
+  id: string
 }
 
 interface Comment {
-  _id: string
+  id: string
   content: string
   owner: {
     fullname: string
@@ -159,7 +159,7 @@ const VideoPlayer = () => {
   
   // Handle playlist video click - keep playlist context
   const handlePlaylistVideoClick = (video: any) => {
-    navigate(`/watch?v=${video._id}${playlistId ? `&p=${playlistId}` : ''}`)
+    navigate(`/watch?v=${video.id}${playlistId ? `&p=${playlistId}` : ''}`)
   }
 
   // Handle suggestion video click - remove playlist context
@@ -171,11 +171,11 @@ const VideoPlayer = () => {
   const handleVideoEnd = () => {
     if (!playlist) return
     
-    const currentIndex = playlist.videos.findIndex((v: any) => v._id === videoId)
+    const currentIndex = playlist.videos.findIndex((v: any) => v.id === videoId)
     if (currentIndex === -1 || currentIndex >= playlist.videos.length - 1) return
     
     const nextVideo = playlist.videos[currentIndex + 1]
-    navigate(`/watch?v=${nextVideo._id}${playlistId ? `&p=${playlistId}` : ''}`)
+    navigate(`/watch?v=${nextVideo.id}${playlistId ? `&p=${playlistId}` : ''}`)
   }
 
   // handle comment submit
@@ -225,8 +225,8 @@ const VideoPlayer = () => {
              views={video.views}
              createdAt={video.createdAt}
              description={video.description}
-             channelId={video.owner._id}
-             videoId={video._id}
+             channelId={video.owner.id}
+             videoId={video.id}
             />
           )}
         </div>
@@ -255,23 +255,23 @@ const VideoPlayer = () => {
           {fetchComments && 
             fetchComments.map((comment) => (
               <CommentCard 
-                key={comment._id}
+                key={comment.id}
                 fullname={comment.owner.fullname}
                 username={comment.owner.username}
                 content={comment.content}
                 createdAt={comment.createdAt}
                 avatar={comment.owner?.avatar}
-                commentId={comment._id}
+                commentId={comment.id}
                 onDelete={(commentId) => {
                   setFetchComments((comments) => 
-                    comments.filter((item) => item._id !== commentId)
+                    comments.filter((item) => item.id !== commentId)
                   )
                   setTotalComments((count) => String(Math.max(0, Number(count) - 1)))
                 }}
                  onUpdate={(commentId, newContent) => {
                   setFetchComments((comments) =>
                     comments.map((item) =>
-                      item._id === commentId
+                      item.id === commentId
                         ? { ...item, content: newContent }
                         : item
                     )
@@ -301,11 +301,11 @@ const VideoPlayer = () => {
             {/* Playlist Videos - Scrollable Container */}
             <div className="h-[50vh] overflow-y-auto space-y-2 pr-2">
               {playlist.videos.map((video: any, index: number) => {
-                const isActive = video._id === videoId
+                const isActive = video.id === videoId
 
                 return (
                   <div
-                    key={video._id}
+                    key={video.id}
                     onClick={() => handlePlaylistVideoClick(video)}
                     className={`
                       flex gap-2 p-2 rounded cursor-pointer transition-colors
@@ -358,7 +358,7 @@ const VideoPlayer = () => {
                 <h3 className="text-lg font-semibold mb-2 px-2">Suggestions</h3>
               )}
               {videos.map((video) => (
-                <div key={video._id} onClick={() => handleSuggestionVideoClick(video._id)}>
+                <div key={video.id} onClick={() => handleSuggestionVideoClick(video.id)}>
                   <WatchVideoCard
                     fullname={video.owner.fullname}
                     username={video.owner.username}
@@ -369,7 +369,7 @@ const VideoPlayer = () => {
                     title={video.title}
                     views={video.views}
                     createdAt={video.createdAt}
-                    videoId={video._id}
+                    videoId={video.id}
                     videoWidth='lg:w-[17vw] w-full'
                     detailWidth='lg:w-[15vw] w-full'
                   />

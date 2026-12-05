@@ -1,20 +1,22 @@
 import PlaylistCard from '../../components/channel/PlaylistCard'
 import { useEffect, useState} from 'react'
 import { useToastContext } from '../../context/ToastContext'
-import { getAllPlaylists } from '../../api/playlist.api'
+import { getChannelPlaylist } from '../../api/playlist.api'
 import VideoCardSkeleton from '../../components/video/VideoCardSkeleton'
-
+import { useParams } from "react-router-dom";
 
 const Playlist = () => {
     const [allPlaylists, setAllPlaylists] = useState<any[]>([])
     const toast = useToastContext()
     const [isLoading, setIsLoading] = useState(true)
+    const { username: rawUsername } = useParams();           // "@sciencetime24"
+    const username = rawUsername?.replace(/^@/, "") || '';
 
      useEffect(() => {
         const fetchPlaylists = async () => {
             setIsLoading(true)
             try {
-                const res = await getAllPlaylists({type:'user'})
+                const res = await getChannelPlaylist(username)
                 setAllPlaylists(res.data.playlists)
             } catch (error) {
                 console.log('Failed to fetch playlists', error);
@@ -35,15 +37,15 @@ const Playlist = () => {
             ))
             ) :( <>{allPlaylists && allPlaylists.map((playlist) => (
                 <PlaylistCard 
-                    key={playlist._id}
+                    key={playlist.id}
                     thumbnail={playlist.thumbnail}
                     videosCount={playlist.videosCount}
                     createdAt={playlist.createdAt}
                     title={playlist.name}
                     isPrivate={playlist?.isPrivate}
-                    fullname={playlist?.owner?.fullname}
-                    username={playlist?.owner?.username}
-                    playlistId={playlist._id}
+                    fullname={playlist?.fullname}
+                    username={playlist?.username}
+                    playlistId={playlist.id}
                 />
         ))}</>)}
     </div>

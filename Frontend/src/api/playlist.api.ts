@@ -61,11 +61,11 @@ const removeFromSavedPlaylist = async (playlistId: string) => {
     return res.data
 }
 
-const getSavedPlaylists = async () => {
+// const getSavedPlaylists = async () => {
     
-    const res = await api.get(`/playlists/saved`)
-    return res.data
-}
+//     const res = await api.get(`/playlists/saved`)
+//     return res.data
+// }
 
 const addToWatchLater = async (videoId: string) => {
     
@@ -133,6 +133,12 @@ const checkPlaylistSaved = async (playlistId: string) => {
     return res.data
 }
 
+const getChannelPlaylist = async (username: string) => {
+
+    const res = await api.get(`/playlists/channel/${username}`)
+    return res.data
+}
+
 export {
     createPlaylist,
     getUserPlaylists,
@@ -143,12 +149,13 @@ export {
     updatePlaylist,
     savePlaylist,
     removeFromSavedPlaylist,
-    getSavedPlaylists,
+    // getSavedPlaylists,
     addToWatchLater,
     removeFromWatchLater,
     getWatchLaterVideos,
     isVideoInWatchLater,
     getAllPlaylists,
     getPublicPlaylists,
-    checkPlaylistSaved
+    checkPlaylistSaved,
+    getChannelPlaylist
 }

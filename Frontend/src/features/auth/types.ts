@@ -1,5 +1,5 @@
 type User = {
-  _id: string;
+  id: string;
   username: String
   email: string;
   fullname: string;

@@ -60,7 +60,7 @@ const SearchResult = () => {
             ))
             ) : (<>{videos && videos.map((video) => (
             <WatchVideoCard
-              key={video?._id}
+              key={video?.id}
               fullname={video.owner.fullname}
               username={video.owner.username}
               thumbnail={video.thumbnail}
@@ -70,7 +70,7 @@ const SearchResult = () => {
               title={video.title}
               views={video.views}
               createdAt={video.createdAt}
-              videoId={video._id}
+              videoId={video.id}
               videoHeight='h-30 md:h-50 lg:h-[35vh]'
               videoWidth='lg:w-[40vw] md:w-[10vw] w-full'
               titleSize='lg:text-xl'

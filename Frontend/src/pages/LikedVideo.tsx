@@ -19,7 +19,7 @@ const LikedVideo = () => {
         const res = await getLikedVideos()
         setLikedVideos(res.data.likedVideos)
         setLikedVideosCount(res.data?.LikedCount)
-        setDislikedVideosCount(res.data?.DisliedCount)
+        setDislikedVideosCount(res.data?.DislikedCount)
       } catch (error) {
         console.log('Failed to fetch liked videos', error);
         toast.error('Failed to fetch liked videos')
@@ -41,7 +41,7 @@ const LikedVideo = () => {
             ))
             ) : (<>{likedVideos && likedVideos.map((video) => (
             <WatchVideoCard
-              key={video?._id}
+              key={video?.id}
               fullname={video.owner.fullname}
               username={video.owner.username}
               thumbnail={video.thumbnail}
@@ -51,7 +51,7 @@ const LikedVideo = () => {
               title={video.title}
               views={video.views}
               createdAt={video.createdAt}
-              videoId={video._id}
+              videoId={video.id}
             />
           ))}</>)}
         </div>

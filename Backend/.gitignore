@@ -121,3 +121,35 @@ dist
 
 *.exe
 VSCodeUserSetup*.exe
+
+# Migration script (contains old DB credentials, keep out of git)
+src/migration_script.js
+
+# Other env file variants (keep the sample file tracked)
+.env.local
+.env.*.local
+.env.development
+!.env.sample
+
+# Uploaded temp files (multer), keep the folder itself via .gitkeep
+public/temp/*
+!public/temp/.gitkeep
+
+# Database dumps (from mongodump or pg_dump)
+dump/
+*.bson
+*.sql
+*.dump
+
+# BFG history-cleaner reports
+*.bfg-report/
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editor folders
+.idea/
+*.swp
+*.swo

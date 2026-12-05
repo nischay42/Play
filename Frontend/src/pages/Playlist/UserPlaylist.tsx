@@ -35,7 +35,7 @@ const UserPlaylist = () => {
             ))
             ) :( <>{allPlaylists && allPlaylists.map((playlist) => (
             <PlaylistCard 
-                key={playlist._id}
+                key={playlist.id}
                 thumbnail={playlist.thumbnail}
                 videosCount={playlist.videosCount}
                 createdAt={playlist.createdAt}
@@ -43,7 +43,7 @@ const UserPlaylist = () => {
                 isPrivate={playlist?.isPrivate}
                 fullname={playlist?.owner?.fullname}
                 username={playlist?.owner?.username}
-                playlistId={playlist._id}
+                playlistId={playlist.id}
             />
         ))}</>)}
     </div>
