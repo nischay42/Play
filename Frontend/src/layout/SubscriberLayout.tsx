@@ -9,7 +9,7 @@ interface subscriberDetails {
   subscriberId: string
   username: string
   avatar: string
-  _id: string
+  id: string
 }
 
 const SubscriberLayout = () => {
@@ -60,8 +60,8 @@ const SubscriberLayout = () => {
             ))
           : subscribers?.map((subscriber) => (
               <div
-                key={subscriber._id}
-                onClick={() => handleSubscriber(subscriber._id, subscriber.username)}
+                key={subscriber.id}
+                onClick={() => handleSubscriber(subscriber.id, subscriber.username)}
                 className='cursor-pointer flex flex-col items-center gap-1'
               >
                 <img

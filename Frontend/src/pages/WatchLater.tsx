@@ -37,7 +37,7 @@ const WatchLater = () => {
             ))
             ) :( <>{watchLaterVideos.map((video) => (
            <VideoCard
-            key={video._id}
+            key={video.id}
             fullname={video.owner.fullname}
             username={video.owner.username}
             thumbnail={video.thumbnail}
@@ -47,7 +47,7 @@ const WatchLater = () => {
             views={video.views}
             createdAt={video.createdAt}
             duration={video.duration}
-            videoId={video._id}
+            videoId={video.id}
           />
         ))}</>)}
       </div>

@@ -1,27 +1,21 @@
-import mongoose, { isValidObjectId } from "mongoose";
-import { Playlist } from "../models/playlist.model.js";
-import { User } from "../models/user.model.js";
-import { Video } from "../models/video.model.js";
 import { ApiError } from "../utils/apiError.js";
 import { ApiResponse } from "../utils/apiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import db from "../db/db.js";
 
 const createPlaylist = asyncHandler(async (req, res) => {
     const {name} = req.body
-    const userId = req.user?._id
-
+    const userId = req.user?.id
+    
     if (!name) {
         throw new ApiError(400, "Name is required")
     }
 
-    if (!isValidObjectId(userId)) {
+    if (!userId) {
         throw new ApiError(400, "User Id is missing")
     }
 
-    await Playlist.create({
-        name: name,
-        owner: userId
-    })
+    await db.playlist.create({ data: { name, ownerId: userId } })
 
    return res
     .status(200)
@@ -32,52 +26,37 @@ const createPlaylist = asyncHandler(async (req, res) => {
 
 const getUserPlaylists = asyncHandler(async (req, res) => {
     const {videoId} =  req.params
-    const userId =  req.user?._id
+    const userId =  req.user?.id
 
-    if (!isValidObjectId(userId)) {
+    if (!userId) {
         throw new ApiError(400, "User Id is missing")
     }
 
-    if (!isValidObjectId(videoId)) {
+    if (!videoId) {
         throw new ApiError(400, "Video Id is missing")
     }
     
-    const userPlaylists = await Playlist.aggregate([
-        { $match: { owner: new mongoose.Types.ObjectId(userId) } },
-        {
-            $addFields: {
-                isVideoInPlaylist: {
-                    $cond: {
-                        if: { 
-                            $in: [
-                                new mongoose.Types.ObjectId(videoId), 
-                                { $ifNull: ["$videos", []] }
-                            ] 
-                        },
-                        then: true,
-                        else: false
-                    }
-                },
-                videosCount: { 
-                    $size: { $ifNull: ["$videos", []] } 
-                }
-            }
+    const playlists = await db.playlist.findMany({ 
+        where: { ownerId: userId }, 
+        select: {
+            id: true,
+            name: true,
+            videos: {
+                where: { videoId },
+                select: { id: true},
+                take: 1
+            },
+            _count: {
+            select: { videos: true },
         },
-        {
-            $project: {
-                name: 1,
-                description: 1,
-                videosCount: 1,
-                isVideoInPlaylist: 1,
-                owner: 1,
-                createdAt: 1,
-                isPrivate: 1
-            }
-        },
-        {
-            $sort: { createdAt: -1 }
-        }
-    ])
+        } 
+    })
+
+    const userPlaylists = playlists.map(({ videos, _count, ...p }) => ({
+        ...p,
+        isVideoInPlaylist: videos.length > 0,
+        videosCount: _count.videos,
+    }));
 
     return res
         .status(200)
@@ -87,133 +66,77 @@ const getUserPlaylists = asyncHandler(async (req, res) => {
 })
 
 const getAllPlaylists = asyncHandler(async (req, res) => {
-    const userId = req.user?._id
+    const userId = req.user?.id
     const { page = 1, limit = 10, type = 'all' } = req.query
 
-    if (!isValidObjectId(userId)) {
+    if (!userId) {
         throw new ApiError(400, "User Id is missing")
     }
 
-    const skip = (Number(page) - 1) * Number(limit)
+    const pageNum = Number(page)
     const limitNum = Number(limit)
+    const skip = (pageNum - 1) * limitNum
 
-    let matchStage = {}
-    
+    let where
     if (type === 'user') {
-        matchStage = { owner: new mongoose.Types.ObjectId(userId) }
+        where = { ownerId: userId }
     } else if (type === 'saved') {
-        const user = await User.findById(userId).select('savedPlaylists')
-        if (!user) {
-            throw new ApiError(404, "User not found")
-        }
-        matchStage = { 
-            _id: { $in: user.savedPlaylists || [] }
-        }
+        where = { savedBy: { some: { userId } } }
     } else {
-        const user = await User.findById(userId).select('savedPlaylists')
-        matchStage = {
-            $or: [
-                { owner: new mongoose.Types.ObjectId(userId) },
-                { _id: { $in: user?.savedPlaylists || [] } }
+        where = {
+            OR: [
+                { ownerId: userId },
+                { savedBy: { some: { userId } } },
             ]
         }
     }
 
-    const rawPlaylists = await Playlist.aggregate([
-        { $match: matchStage },
-        
-        {
-            $lookup: {
-                from: 'videos',
-                let: { firstVideoId: { $arrayElemAt: ['$videos', 0] } },
-                pipeline: [
-                    { $match: { $expr: { $eq: ['$_id', '$$firstVideoId'] } } },
-                    { $project: { thumbnail: 1 } }
-                ],
-                as: 'firstVideo'
-            }
-        },
-        
-        {
-            $lookup: {
-                from: 'users',
-                localField: 'owner',
-                foreignField: '_id',
-                as: 'ownerDetails'
-            }
-        },
-        { $unwind: { path: '$ownerDetails', preserveNullAndEmptyArrays: true } },
-        
-        {
-            $addFields: {
-                videosCount: { $size: { $ifNull: ['$videos', []] } },
-                thumbnail: { 
-                    $ifNull: [
-                        { $arrayElemAt: ['$firstVideo.thumbnail', 0] },
-                        null
-                    ]
+    const [rawPlaylists, totalCount] = await Promise.all([
+        db.playlist.findMany({
+            where,
+            orderBy: { createdAt: 'desc' },
+            skip,
+            take: limitNum,
+            select: {
+                id: true,
+                name: true,
+                isPrivate: true,
+                createdAt: true,
+                ownerId: true,
+                owner: {
+                    select: { id: true, fullname: true, username: true },
                 },
-                videoId: { 
-                    $ifNull: [
-                        { $arrayElemAt: ['$firstVideo._id', 0] },
-                        null
-                    ]
+                videos: {
+                    orderBy: { addedAt: 'asc' },
+                    take: 1,
+                    select: {
+                        video: { select: { thumbnail: true } },
+                    },
                 },
+                _count: { select: { videos: true } }
             }
-        },
-        
-        {
-            $project: {
-                _id: 1,
-                name: 1,
-                thumbnail: 1,
-                videoId: 1,
-                videosCount: 1,
-                createdAt: 1,
-                isPrivate: 1,
-                owner: '$owner',
-                ownerFullname: '$ownerDetails.fullname',
-                ownerUsername: '$ownerDetails.username'
-            }
-        },
-        
-        { $sort: { createdAt: -1 } },
-        { $skip: skip },
-        { $limit: limitNum }
+        }),
+        db.playlist.count({ where }),
     ])
 
-    const playlists = rawPlaylists.map(playlist => {
-        const isOwner = playlist.owner.toString() === userId.toString()
-        
-        if (isOwner) {
-            // User's own playlist
-            return {
-                _id: playlist._id,
-                name: playlist.name,
-                thumbnail: playlist.thumbnail,
-                videoId: playlist.videoId,
-                videosCount: playlist.videosCount,
-                createdAt: playlist.createdAt,
-                isPrivate: playlist.isPrivate
-            }
-        } else {
-            // Saved playlist
-            return {
-                _id: playlist._id,
-                name: playlist.name,
-                thumbnail: playlist.thumbnail,
-                videoId: playlist.videoId,
-                videosCount: playlist.videosCount,
-                createdAt: playlist.createdAt,
-                owner: {
-                    fullname: playlist.ownerFullname,
-                    username: playlist.ownerUsername
-                }
-            }
+    const playlists = rawPlaylists.map((p) => {
+        const firstVideo = p.videos[0]?.video
+        const base = {
+            id: p.id,
+            name: p.name,
+            thumbnail: firstVideo?.thumbnail ?? null,
+            videoId: firstVideo?.id ?? null,
+            videosCount: p._count.videos,
+            createdAt: p.createdAt,
         }
-    })
 
-    const totalCount = await Playlist.countDocuments(matchStage)
+        if (p.ownerId === userId) {
+            // user's own playlist
+            return { ...base, isPrivate: p.isPrivate, owner: p.owner }
+        }
+        // saved playlist from someone else
+        return { ...base, owner: p.owner }
+    })
 
     return res
         .status(200)
@@ -221,7 +144,7 @@ const getAllPlaylists = asyncHandler(async (req, res) => {
             new ApiResponse(200, {
                 playlists,
                 pagination: {
-                    currentPage: Number(page),
+                    currentPage: pageNum,
                     totalPages: Math.ceil(totalCount / limitNum),
                     totalPlaylists: totalCount,
                     hasMore: skip + playlists.length < totalCount
@@ -232,61 +155,87 @@ const getAllPlaylists = asyncHandler(async (req, res) => {
 
 const getPlaylistById = asyncHandler(async (req, res) => {
     const { playlistId } = req.params
-    const userId = req.user?._id
+    const userId = req.user?.id
 
-    if (!isValidObjectId(playlistId)) {
+    if (!playlistId) {
         throw new ApiError(400, "Invalid playlist ID")
     }
 
-    const playlist = await Playlist.findById(playlistId)
-        .populate({
-            path: 'videos',
-            select: 'title thumbnail views createdAt duration videoFile',
-            populate: {
-                path: 'owner',
-                select: 'fullname avatar username'
-            }
-        })
-        .populate({
-            path: 'owner',
-            select: 'fullname avatar username'
-        })
-        .lean()
+    const playlist = await db.playlist.findFirst({
+        where: { id: playlistId },
+        select: {
+            id: true,
+            name: true,
+            description: true,
+            isPrivate: true,
+            createdAt: true,
+            updatedAt: true,
+            owner: {
+                select: {
+                    id: true,
+                    fullname: true,
+                    username: true,
+                    avatar: true,
+                }
+            },
+            videos: {
+                orderBy: { addedAt: 'asc' },
+                select: {
+                    video: {
+                        select: {
+                            id: true,
+                            title: true,
+                            thumbnail: true,
+                            viewCount: true,
+                            createdAt: true,
+                            duration: true,
+                            videoFile: true,
+                            owner: {
+                                select: {
+                                    id: true,
+                                    fullname: true,
+                                    username: true,
+                                    avatar: true,
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    })
 
     if (!playlist) {
         throw new ApiError(404, "Playlist not found")
     }
 
     // Transform to match desired structure
-    const transformedPlaylist = {
-        _id: playlist._id,
+   const transformedPlaylist = {
+        id: playlist.id,
         name: playlist.name,
         description: playlist.description,
         isPrivate: playlist.isPrivate,
         createdAt: playlist.createdAt,
         updatedAt: playlist.updatedAt,
-        owner: playlist.owner ? {
-            _id: playlist.owner._id,
-            isUser: userId ? playlist.owner._id.toString() === userId.toString() : false,
-            fullname: playlist.owner.fullname,
-            username: playlist.owner.username,
-            avatar: playlist.owner.avatar
-        } : null,
-        videos: playlist.videos.map((video) => ({
-            _id: video._id,
+        owner: {
+            ...playlist.owner,
+            isUser: userId ? playlist.owner.id === userId : false,
+        },
+        videos: playlist.videos.map(({ video }) => ({
+            id: video.id,
             title: video.title,
             thumbnail: video.thumbnail,
-            views: video.views,
+            views: video.viewCount,
             createdAt: video.createdAt,
             duration: video.duration,
             videoFile: video.videoFile,
-            owner: video.owner ? {
+            owner: {
                 fullname: video.owner.fullname,
                 avatar: video.owner.avatar,
                 username: video.owner.username,
-                channelId: video.owner._id
-            } : null
-        }))
+                channelId: video.owner.id,
+            },
+        })),
     }
 
     return res
@@ -298,35 +247,32 @@ const getPlaylistById = asyncHandler(async (req, res) => {
 
 const addVideoToPlaylist = asyncHandler(async (req, res) => {
     const {playlistId, videoId} = req.params
-    const userId = req.user?._id
+    const userId = req.user?.id
 
-    if (!isValidObjectId(playlistId) || !isValidObjectId(videoId)) {
+    if (!playlistId || !videoId) {
         throw new ApiError(400, "Playlist Id or video Id is missing")
     }
 
-
-    const playlist = await Playlist.findOne({
-        _id: playlistId,
-        owner: userId
+    const playlist = await db.playlist.findFirst({
+        where: { id: playlistId, ownerId: userId },
+        select: { id: true }
     });
 
     if (!playlist) throw new ApiError(404, "Playlist not found or you don't have permission");
 
-    if (!playlist.videos) {
-        playlist.videos = []
-    }
-
-    const videoExists = playlist.videos.some(
-        id => id.toString() === videoId
-    )
+    const videoExists = await db.playlistVideo.findUnique({
+        where: { playlistId_videoId: { playlistId, videoId }, },
+        select: { id: true }
+    })
 
     if (videoExists) {
         throw new ApiError(400, "Video already in playlist")
     }   
 
     // add video to playlist
-    playlist.videos.push(videoId)
-    await playlist.save()
+    await db.playlistVideo.create({
+        data: { playlistId, videoId }
+    })
 
     
     return res
@@ -337,35 +283,35 @@ const addVideoToPlaylist = asyncHandler(async (req, res) => {
 })
 
 const removeVideoFromPlaylist = asyncHandler(async (req, res) => {
-    const {playlistId, videoId} = req.params
-    const userId = req.user?._id  
+    const { playlistId, videoId } = req.params
+    const userId = req.user?.id  
 
-    if (!isValidObjectId(playlistId) || !isValidObjectId(videoId)) {
+    if (!playlistId || !videoId) {
         throw new ApiError(400, "Playlist Id or video Id is missing")
     }
 
-    const playlist = await Playlist.findOne({
-        _id: playlistId,
-        owner: userId
-    })
+    const playlist = await db.playlist.findFirst({
+        where: { id: playlistId, ownerId: userId },
+        select: { id: true }
+    });
 
     if (!playlist) {
         throw new ApiError(404, "Playlist not found or you don't have permission")
     }
 
-    const videoExists = playlist.videos.some(
-        id => id.toString() === videoId
-    )
+    const videoExists = await db.playlistVideo.findUnique({
+        where: { playlistId_videoId: { playlistId, videoId }, },
+        select: { id: true }
+    })
 
     if (!videoExists) {
         throw new ApiError(400, "Video not found in playlist")
     }
 
     // Remove video from playlist
-    playlist.videos = playlist.videos.filter(
-        id => id.toString() !== videoId
-    )
-    await playlist.save()
+    await db.playlistVideo.delete({
+        where: { playlistId_videoId: { playlistId, videoId } }
+    })
 
     return res
         .status(200)
@@ -377,25 +323,25 @@ const removeVideoFromPlaylist = asyncHandler(async (req, res) => {
 
 const deletePlaylist = asyncHandler(async (req, res) => {
     const {playlistId} = req.params
-    const userId = req.user?._id
+    const userId = req.user?.id
 
-    if (!isValidObjectId(playlistId)) {
+    if (!playlistId) {
         throw new ApiError(400, "playlist Id not found")
     }
 
-    if (!isValidObjectId(userId)) {
+    if (!userId) {
         throw new ApiError(400, "User Id is missing")
     }
 
-    const playlist = await Playlist.findById(playlistId);
+    const playlist = await db.playlist.findFirst({ where: { id: playlistId }, select: { ownerId: true } });
     if (!playlist) throw new ApiError(404, "Playlist not found");
 
-    if (playlist.owner?.toString() !== userId.toString()) {
+    if (playlist.ownerId?.toString() !== userId.toString()) {
     throw new ApiError(403, "You are not allowed to delete this playlist");
     }
 
-
-    await Playlist.findByIdAndDelete(playlistId)
+    await db.playlistVideo.deleteMany({ where: { playlistId } })
+    await db.playlist.delete({ where: { id: playlistId } })
 
     return res
         .status(200)
@@ -407,13 +353,13 @@ const deletePlaylist = asyncHandler(async (req, res) => {
 const updatePlaylist = asyncHandler(async (req, res) => {
     const {playlistId} = req.params
     const {name, description, isPrivate} = req.body
-    const userId = req.user?._id
+    const userId = req.user?.id
 
-    if (!isValidObjectId(playlistId)) {
+    if (!playlistId) {
         throw new ApiError(400, "Playlist Id not found")
     }
 
-    if (!isValidObjectId(userId)) {
+    if (!userId) {
         throw new ApiError(400, "User Id is missing")
     }
 
@@ -429,23 +375,26 @@ const updatePlaylist = asyncHandler(async (req, res) => {
     if (typeof isPrivate !== "undefined") updates.isPrivate = isPrivate
 
     if (Object.keys(updates).length === 0) {
-        // Nothing to update
+        // Nothing to update!
         throw new ApiError(400, "No fields provided to update");
     }
 
     // verify ownership before update
-    const playlist = await Playlist.findById(playlistId);
+    const playlist = await db.playlist.findFirst({ 
+        where: { id: playlistId },
+        select: { ownerId: true }
+    });
+
     if (!playlist) throw new ApiError(404, "Playlist not found");
 
-    if (playlist.owner?.toString() !== userId.toString()) {
+    if (playlist.ownerId?.toString() !== userId.toString()) {
     throw new ApiError(403, "You are not allowed to update this playlist");
     }
     
-    const updatedPlaylist = await Playlist.findByIdAndUpdate(
-        playlistId,
-        { $set:  updates },
-        { new: true, runValidators: true }
-    )
+    const updatedPlaylist = await db.playlist.update({
+        where: { id: playlistId },
+        data:{ ...updates }
+    })
 
     return res
         .status(200)
@@ -456,139 +405,114 @@ const updatePlaylist = asyncHandler(async (req, res) => {
 
 const savePlaylist = asyncHandler(async (req, res) => {
     const { playlistId } = req.params
-    const userId = req.user?._id
+    const userId = req.user?.id
 
-    if (!isValidObjectId(playlistId)) {
+    if (!playlistId) {
         throw new ApiError(400, "Playlist Id is invalid")
     }
 
-    if (!isValidObjectId(userId)) {
+    if (!userId) {
         throw new ApiError(400, "User Id is missing")
     }
 
     // Verify playlist exists
-    const playlist = await Playlist.findById(playlistId)
+    const playlist = await db.playlist.findUnique({ 
+        where: { id: playlistId },
+        select: { id: true, ownerId: true, isPrivate: true },
+    })
+
     if (!playlist) {
         throw new ApiError(404, "Playlist not found")
     }
 
-    // Add playlist to user's savedPlaylists if not already saved
-    const user = await User.findById(userId)
-    if (!user) {
-        throw new ApiError(404, "User not found")
+    // can't save someone else's private playlist
+    if (playlist.isPrivate && playlist.ownerId !== userId) {
+        throw new ApiError(403, "This playlist is private")
     }
 
-    // Check if playlist is already saved
-    const isPlaylistSaved = user.savedPlaylists.some(
-        id => id.toString() === playlistId
-    )
+    const alreadySaved = await db.savedPlaylist.findUnique({
+        where: { userId_playlistId: { userId, playlistId } },
+        select: { id: true }
+    })
+    if (alreadySaved) throw new ApiError(400, "Playlist is already saved")
 
-    if (isPlaylistSaved) {
-        throw new ApiError(400, "Playlist is already saved")
-    }
-
-    // Save the playlist
-    user.savedPlaylists.push(playlistId)
-    await user.save()
+    // Add playlist to user's savedPlaylists
+    const saved = await db.savedPlaylist.create({
+        data: { userId, playlistId },
+    })
+    
 
     return res
         .status(200)
         .json(
-            new ApiResponse(200, user.savedPlaylists, "Playlist saved successfully")
+            new ApiResponse(200, saved, "Playlist saved successfully")
         )
 })
 
 const removeFromSavedPlaylist = asyncHandler(async (req, res) => {
     const { playlistId } = req.params
-    const userId = req.user?._id
+    const userId = req.user?.id
 
-    if (!isValidObjectId(playlistId)) {
+    if (!playlistId) {
         throw new ApiError(400, "Playlist Id is invalid")
     }
 
-    if (!isValidObjectId(userId)) {
+    if (!userId) {
         throw new ApiError(400, "User Id is missing")
     }
 
-    // Get user
-    const user = await User.findById(userId)
-    if (!user) {
-        throw new ApiError(404, "User not found")
-    }
+    const playlist = await db.playlist.findUnique({
+        where: { id: playlistId },
+        select: { id: true, ownerId: true, isPrivate: true },
+    })
+    if (!playlist) throw new ApiError(404, "Playlist not found")
 
-    // Check if playlist is saved
-    const isPlaylistSaved = user.savedPlaylists.some(
-        id => id.toString() === playlistId
-    )
+    const { count }  = await db.savedPlaylist.deleteMany({
+        where: { userId, playlistId },
+    })
 
-    if (!isPlaylistSaved) {
-        throw new ApiError(400, "Playlist is not saved")
-    }
-
-    // Remove playlist from saved list
-    user.savedPlaylists = user.savedPlaylists.filter(
-        id => id.toString() !== playlistId
-    )
-    await user.save()
+    if (count === 0) throw new ApiError(400, "Playlist is not saved")
 
     return res
         .status(200)
         .json(
-            new ApiResponse(200, user.savedPlaylists, "Playlist removed from saved")
-        )
-})
-
-const getSavedPlaylists = asyncHandler(async (req, res) => {
-    const userId = req.user?._id
-
-    if (!isValidObjectId(userId)) {
-        throw new ApiError(400, "User Id is missing")
-    }
-
-    const user = await User.findById(userId).populate("savedPlaylists")
-    if (!user) {
-        throw new ApiError(404, "User not found")
-    }
-
-    return res
-        .status(200)
-        .json(
-            new ApiResponse(200, user, "Saved playlists fetched successfully")
+            new ApiResponse(200, {}, "Playlist removed from saved")
         )
 })
 
 const addToWatchLater = asyncHandler(async (req, res) => {
     const { videoId } = req.params
-    const userId = req.user?._id
+    const userId = req.user?.id
 
-    if (!isValidObjectId(videoId)) {
+    if (!videoId) {
         throw new ApiError(400, "Video Id is invalid")
     }
 
-    if (!isValidObjectId(userId)) {
+    if (!userId) {
         throw new ApiError(400, "User Id is missing")
     }
 
-    const video = await Video.findById(videoId)
+    const video = await db.video.findFirst({ where: { id: videoId }, select: { id: true } })
     if (!video) {
         throw new ApiError(404, "Video not found")
     }
 
-    const user = await User.findById(userId)
+    const user = await db.user.findFirst({ where: { id: userId }, select: { id: true } })
     if (!user) {
         throw new ApiError(404, "User not found")
     }
 
-    const isInWatchLater = user.watchLater?.some(
-        id => id.toString() === videoId
-    )
-
+    const isInWatchLater = await db.watchLater.findFirst({
+        where: { userId, videoId },
+        select: { id: true },
+    })
     if (isInWatchLater) {
         throw new ApiError(400, "Video is already in watch later")
     }
 
-    user.watchLater.push(videoId)
-    await user.save()
+    await db.watchLater.create({
+        data: { userId, videoId }
+    })
 
     return res
         .status(200)
@@ -599,33 +523,33 @@ const addToWatchLater = asyncHandler(async (req, res) => {
 
 const removeFromWatchLater = asyncHandler(async (req, res) => {
     const { videoId } = req.params
-    const userId = req.user?._id
+    const userId = req.user?.id
 
-    if (!isValidObjectId(videoId)) {
+    if (!videoId) {
         throw new ApiError(400, "Video Id is invalid")
     }
 
-    if (!isValidObjectId(userId)) {
+    if (!userId) {
         throw new ApiError(400, "User Id is missing")
     }
 
-    const user = await User.findById(userId)
+    const user = await db.user.findFirst({ where: { id: userId }, select: { id: true } })
     if (!user) {
         throw new ApiError(404, "User not found")
     }
 
-    const isInWatchLater = user.watchLater?.some(
-        id => id.toString() === videoId
-    )
-
+    const isInWatchLater = await db.watchLater.findFirst({
+        where: { userId, videoId },
+        select: { id: true },
+    })
     if (!isInWatchLater) {
         throw new ApiError(400, "Video is not in watch later")
     }
-
-    user.watchLater = user.watchLater.filter(
-        id => id.toString() !== videoId
-    )
-    await user.save()
+ 
+    const { count } = await db.watchLater.deleteMany({
+        where: { userId, videoId },
+    })
+    if (count === 0) throw new ApiError(404, "Video not in watch later")
 
     return res
         .status(200)
@@ -635,74 +559,69 @@ const removeFromWatchLater = asyncHandler(async (req, res) => {
 })
 
 const getWatchLaterVideos = asyncHandler(async (req, res) => {
-    const userId = req.user?._id
+    const userId = req.user?.id
 
-    if (!isValidObjectId(userId)) {
+    if (!userId) {
         throw new ApiError(400, "User Id is missing")
     }
 
-    const user = await User.findById(userId).select('watchLater')
-    if (!user) {
-        throw new ApiError(404, "User not found")
-    }
+    const watchLater = await db.watchLater.findMany({
+        where: { userId },
+        orderBy: { addedAt: 'desc' },
+        select: {
+            video: {
+                select: {
+                    id: true,
+                    title: true,
+                    thumbnail: true,
+                    viewCount: true,
+                    createdAt: true,
+                    duration: true,
+                    videoFile: true,
+                    owner: {
+                        select: { id: true, fullname: true, username: true, avatar: true },
+                    },
+                },
+            },
+        },
+    })
 
-    const videos = await Video.aggregate([
-        {
-            $match: {
-                _id: { $in: user.watchLater || [] }
-            }
+    const videos = watchLater.map(({ video }) => ({
+        id: video.id,
+        title: video.title,
+        thumbnail: video.thumbnail,
+        views: video.viewCount,
+        createdAt: video.createdAt,
+        duration: video.duration,
+        videoFile: video.videoFile,
+        owner: {
+            fullname: video.owner.fullname,
+            avatar: video.owner.avatar,
+            username: video.owner.username,
+            channelId: video.owner.id,
         },
-        {
-            $lookup: {
-                from: 'users',
-                localField: 'owner',
-                foreignField: '_id',
-                as: 'owner'
-            }
-        },
-        { $unwind: '$owner' },
-        {
-            $project: {
-                _id: 1,
-                title: 1,
-                thumbnail: 1,
-                views: 1,
-                createdAt: 1,
-                duration: 1,
-                videoFile: 1,
-                owner: {
-                    fullname: '$owner.fullname',
-                    avatar: '$owner.avatar',
-                    username: '$owner.username',
-                    channelId: '$owner._id'
-                }
-            }
-        },
-        { $sort: { createdAt: -1 } }
-    ])
+    }))
 
     return res
         .status(200)
-        .json(
-            new ApiResponse(200, videos, "Watch later videos fetched successfully")
-        )
+        .json(new ApiResponse(200, videos, "Watch later videos fetched successfully"))
 })
 
 const isVideoInWatchLater = asyncHandler(async (req, res) => {
     const { videoId } = req.params
-    const userId = req.user?._id
+    const userId = req.user?.id
 
-    if (!isValidObjectId(videoId)) {
+    if (!videoId) {
         throw new ApiError(400, "Video Id is invalid")
     }
 
-    if (!isValidObjectId(userId)) {
+    if (!userId) {
         throw new ApiError(400, "User Id is missing")
     }
 
-    const isInWatchLater = await User.exists({
-        _id: userId,
-        watchLater: new mongoose.Types.ObjectId(videoId)
+    const isInWatchLater = await db.watchLater.findFirst({
+        where: { userId, videoId },
+        select: { id: true },
     })
 
     return res
@@ -719,100 +638,69 @@ const isVideoInWatchLater = asyncHandler(async (req, res) => {
 const getPublicPlaylist = asyncHandler(async (req, res) => {
     const { page = 1, limit = 10, sortBy = 'createdAt', search = '' } = req.query
 
-    const skip = (Number(page) - 1) * Number(limit)
+    const pageNum = Number(page)
     const limitNum = Number(limit)
+    const skip = (pageNum - 1) * limitNum
 
-    const matchConditions = {
-        isPrivate: false
-    }
+    const where = { isPrivate: false }
 
     if (search) {
-        matchConditions.$or = [
-            { name: { $regex: search, $options: 'i' } },
-            { description: { $regex: search, $options: 'i' } }
+        where.OR = [
+            { name: { contains: search, mode: 'insensitive' } },
+            { description: { contains: search, mode: 'insensitive' } },
         ]
     }
 
-    const rawPlaylists = await Playlist.aggregate([
-        { $match: matchConditions },
-        
-        // Lookup first video for thumbnail
-        {
-            $lookup: {
-                from: 'videos',
-                let: { firstVideoId: { $arrayElemAt: ['$videos', 0] } },
-                pipeline: [
-                    { $match: { $expr: { $eq: ['$_id', '$$firstVideoId'] } } },
-                    { $project: { thumbnail: 1, _id: 1 } }
-                ],
-                as: 'firstVideo'
-            }
-        },
-        
-        // Lookup owner details
-        {
-            $lookup: {
-                from: 'users',
-                localField: 'owner',
-                foreignField: '_id',
-                as: 'ownerDetails'
-            }
-        },
-        { $unwind: { path: '$ownerDetails', preserveNullAndEmptyArrays: true } },
-        
-        // Add computed fields
-        {
-            $addFields: {
-                videosCount: { $size: { $ifNull: ['$videos', []] } },
-                thumbnail: {
-                    $ifNull: [
-                        { $arrayElemAt: ['$firstVideo.thumbnail', 0] },
-                        null
-                    ]
+    // sortBy comes from the query string, so only allow known fields
+    const orderByMap = {
+        createdAt: { createdAt: 'desc' },
+        name: { name: 'desc' },
+        videosCount: { videos: { _count: 'desc' } },
+    }
+    const orderBy = orderByMap[sortBy] ?? orderByMap.createdAt
+
+    const [rawPlaylists, totalCount] = await Promise.all([
+        db.playlist.findMany({
+            where,
+            orderBy,
+            skip,
+            take: limitNum,
+            select: {
+                id: true,
+                name: true,
+                isPrivate: true,
+                createdAt: true,
+                owner: {
+                    select: { id: true, fullname: true, username: true },
                 },
-                videoId: {
-                    $ifNull: [
-                        { $arrayElemAt: ['$firstVideo._id', 0] },
-                        null
-                    ]
-                }
-            }
-        },
-        
-        {
-            $project: {
-                _id: 1,
-                name: 1,
-                thumbnail: 1,
-                videoId: 1,
-                videosCount: 1,
-                createdAt: 1,
-                isPrivate: 1,
-                owner: '$owner',
-                ownerFullname: '$ownerDetails.fullname',
-                ownerUsername: '$ownerDetails.username'
-            }
-        },
-        
-        { $sort: { [sortBy]: -1 } },
-        { $skip: skip },
-        { $limit: limitNum }
+                videos: {
+                    orderBy: { addedAt: 'asc' },
+                    take: 1,
+                    select: {
+                        video: { select: { id: true, thumbnail: true } },
+                    },
+                },
+                _count: { select: { videos: true } },
+            },
+        }),
+        db.playlist.count({ where }),
     ])
 
-    const playlists = rawPlaylists.map(playlist => ({
-        _id: playlist._id,
-        name: playlist.name,
-        thumbnail: playlist.thumbnail,
-        videoId: playlist.videoId,
-        videosCount: playlist.videosCount,
-        createdAt: playlist.createdAt,
-        isPrivate: playlist.isPrivate,
-        owner: playlist.owner,
-        ownerFullname: playlist.ownerFullname,
-        ownerUsername: playlist.ownerUsername
-    }))
-
-    const totalCount = await Playlist.countDocuments(matchConditions)
+    const playlists = rawPlaylists.map((p) => {
+        const firstVideo = p.videos[0]?.video
+        return {
+            id: p.id,
+            name: p.name,
+            thumbnail: firstVideo?.thumbnail ?? null,
+            videoId: firstVideo?.id ?? null,
+            videosCount: p._count.videos,
+            createdAt: p.createdAt,
+            isPrivate: p.isPrivate,
+            owner: p.owner.id,
+            ownerFullname: p.owner.fullname,
+            ownerUsername: p.owner.username,
+        }
+    })
 
     return res
         .status(200)
@@ -820,38 +708,93 @@ const getPublicPlaylist = asyncHandler(async (req, res) => {
             new ApiResponse(200, {
                 playlists,
                 pagination: {
-                    currentPage: Number(page),
+                    currentPage: pageNum,
                     totalPages: Math.ceil(totalCount / limitNum),
                     totalPlaylists: totalCount,
-                    hasMore: skip + playlists.length < totalCount
-                }
+                    hasMore: skip + playlists.length < totalCount,
+                },
             }, "Public playlists fetched successfully")
         )
 })
 
 const checkPlaylistSaved = asyncHandler(async (req, res) => {
     const { playlistId } = req.params
-    const userId = req.user._id
+    const userId = req.user?.id
 
-    if (!isValidObjectId(playlistId)) {
+    if (!playlistId) {
         throw new ApiError(400, "Invalid playlist ID")
     }
 
-    const user = await User.findById(userId).select('savedPlaylists')
-    
-    if (!user) {
-        throw new ApiError(404, "User not found")
+    if (!userId) {
+        throw new ApiError(401, "Unauthorized")
     }
 
-    const isSaved = user.savedPlaylists?.some(
-        id => id.toString() === playlistId
-    ) || false
+    const saved = await db.savedPlaylist.findUnique({
+        where: { userId_playlistId: { userId, playlistId } },
+        select: { id: true },
+    })
 
     return res
         .status(200)
         .json(
-            new ApiResponse(200, { isSaved }, "Playlist save status fetched")
+            new ApiResponse(200, { isSaved: !!saved }, "Playlist save status fetched")
         )
+})
+
+const getChannelPlaylist = asyncHandler(async (req, res) => {
+
+    const { username } = req.params 
+
+    if (!username) {
+        throw new ApiError(400, "Username not found")
+    }
+
+    const user = await db.user.findUnique({
+        where: { username: username.toLowerCase() },
+        select: { id: true },
+    })
+    if (!user) {
+        throw new ApiError(404, "Channel not found")
+    }
+
+    const rawPlaylists = await db.playlist.findMany({
+        where: { ownerId: user.id, isPrivate: false },
+        orderBy: { createdAt: 'desc' },
+        select: {
+            id: true,
+            name: true,
+            createdAt: true,
+            owner: {
+                select: { fullname: true, username: true },
+            },
+            videos: {
+                orderBy: { addedAt: 'asc' },
+                take: 1,
+                select: {
+                    video: { select: { id: true, thumbnail: true } },
+                },
+            },
+            _count: { select: { videos: true } },
+        },
+    })
+
+    const playlists = rawPlaylists.map((p) => {
+        const firstVideo = p.videos[0]?.video
+        return {
+            id: p.id,
+            name: p.name,
+            thumbnail: firstVideo?.thumbnail ?? null,
+            videoId: firstVideo?.id ?? null,
+            videosCount: p._count.videos,
+            createdAt: p.createdAt,
+            fullname: p.owner?.fullname,
+            username: p.owner?.username
+        }
+    })
+
+    return res
+        .status(200)
+        .json(new ApiResponse(200, { playlists }, "Channel Playlist fetched successfully"))
 })
 
 export {
@@ -864,12 +807,12 @@ export {
     updatePlaylist,
     savePlaylist,
     removeFromSavedPlaylist,
-    getSavedPlaylists,
     addToWatchLater,
     removeFromWatchLater,
     getWatchLaterVideos,
     isVideoInWatchLater,
     getAllPlaylists,
     getPublicPlaylist,
-    checkPlaylistSaved
+    checkPlaylistSaved,
+    getChannelPlaylist
 }

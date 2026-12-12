@@ -24,31 +24,35 @@ const uploadOnCloudinary = async (localFilePath) => {
     }
 }
 
-const deleteFromCloudinary = async (url, resourceType) => {
+const getPublicIdFromUrl = (url) => {
+    // matches everything after "/upload/", skips the optional version (v123...),
+    // and drops the file extension
+    const match = url.match(/\/upload\/(?:[^/]+\/)*?(?:v\d+\/)?(.+?)(?:\.[^./?]+)?(?:\?.*)?$/)
+    return match ? match[1] : null
+}
 
-    // get file id
-    const parts = url.split('/');
-    const publicIdWithExtension = parts[parts.length - 1];
-    const publicId = publicIdWithExtension.split('.')[0]
+const deleteFromCloudinary = async (url, resourceType = "image") => {
+    if (!url) return false
+
+    const publicId = getPublicIdFromUrl(url)
+    if (!publicId) {
+        console.error("Could not extract public ID from URL:", url)
+        return false
+    }
 
     try {
-        if (!publicId) {
-            console.error("Error: Could not extract public ID from URL.");
-            return false; 
-        }
-        
         const result = await cloudinary.uploader.destroy(publicId, {
-            resource_type: resourceType
+            resource_type: resourceType,
+            invalidate: true,
         })
-        if (result.result === 'ok') {
-            return true; 
-        } else {
-            console.error("Cloudinary deletion failed:", result);
-            return false; 
-        }
+
+        if (result.result === "ok") return true
+
+        console.error("Cloudinary deletion failed:", result)
+        return false
     } catch (error) {
-        console.error("Error during Cloudinary deletion:", error);
-        return false;
+        console.error("Error during Cloudinary deletion:", error)
+        return false
     }
 }
 

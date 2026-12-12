@@ -18,7 +18,7 @@ interface ChannelPayload {
   subscribers: number
   subscribed: number
   isSubscribed: boolean
-  _id: string
+  id: string
 }
 
 interface Props {
@@ -30,9 +30,9 @@ const ChannelHeader = ({ details }: Props) => {
   const username  = useAppSelector((state: RootState) => state.auth.user?.username)
   const { isAuthenticated } = useAppSelector((state) => state.auth)
   const [subscribersCount, setSubscribersCount] = useState(details.subscribers)
-  const [isFollowing, setIsFollowing] = useState(details?.subscribers || false)
+  const [isFollowing, setIsFollowing] = useState(details.isSubscribed)
   const isUser = username === details.username
-  const channelId = details._id 
+  const channelId = details.id 
   const toast = useToastContext()
   
 
@@ -98,27 +98,23 @@ const ChannelHeader = ({ details }: Props) => {
                     imgClass='h-5 w-5' 
                   />
                 </Link> 
-              : (details.isSubscribed
-                ? <UIButton children='Subscribed' className='bg-white' />
-                : (!isFollowing
-                  ? <UIButton 
-                        icon={follow} 
-                        children='Subscribe'
-                        textColor='white' 
-                        padding='px-4 py-2.5' 
-                        className='gap-2 mr-2'
-                        onClick={handleSubscription}
-                    />
-                  : <UIButton
-                      icon={following}
-                      children='Subscribed' 
-                      bgColor='bg-white'
-                      padding='px-3 py-2.5' 
-                      className='gap-2 mr-2'
-                      onClick={handleSubscription}
-                  />
-                  
-                )
+              : (!isFollowing
+                 ? <UIButton 
+                       icon={follow} 
+                       children='Subscribe'
+                       textColor='white' 
+                       padding='px-4 py-2.5' 
+                       className='gap-2 mr-2'
+                       onClick={handleSubscription}
+                   />
+                 : <UIButton
+                     icon={following}
+                     children='Subscribed' 
+                     bgColor='bg-white'
+                     padding='px-3 py-2.5' 
+                     className='gap-2 mr-2'
+                     onClick={handleSubscription}
+                 />
                 )
               }
 

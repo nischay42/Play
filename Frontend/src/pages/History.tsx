@@ -40,7 +40,7 @@ const History = () => {
             ))
             ) :(<>{watchHistory && watchHistory.map((history) => (
             <WatchVideoCard
-             key={history?._id}
+             key={history?.id}
              fullname={history.owner.fullname}
              username={history.owner.username}
              thumbnail={history.thumbnail}
@@ -50,7 +50,7 @@ const History = () => {
              title={history.title}
              views={history.views}
              createdAt={history.createdAt}
-             videoId={history._id}
+             videoId={history.id}
             />
           ))}</>)}
         </div>

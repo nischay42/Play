@@ -1,55 +1,33 @@
-import mongoose, { isValidObjectId } from "mongoose";
-import { Video } from "../models/video.model.js";
-import { User } from "../models/user.model.js";
-import { Subscription } from '../models/subscription.model.js'
-import { Like } from "../models/like.model.js";
 import { ApiError } from "../utils/apiError.js";
 import { ApiResponse } from "../utils/apiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-
+import db from "../db/db.js";
 
 const getChannelStats = asyncHandler(async (req, res) => {
-    const userId = req.user?._id
+    const userId = req.user?.id
 
-    if (!isValidObjectId(userId)) {
+    if (!userId) {
         throw new ApiError(400,  'User Id not found')
     }
-    const [videoStats, subscriberCount] = await Promise.all([
-        Video.aggregate([
-            {
-                $match: { owner: new mongoose.Types.ObjectId(userId)}
-            },
-            {
-                $lookup: {
-                    from: 'likes',
-                    localField: '_id',
-                    foreignField: 'video',
-                    as: 'reactions'
-                }
-            },
-            {
-                $group: {
-                    _id: null,
-                    totalViews: { $sum: '$views' },
-                    totalLikes: {
-                        $sum: {
-                            $size: {
-                                $filter: {
-                                    input: '$reactions',
-                                    cond: { $eq: ['$$this.reactionType', 'like']}
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        ]),
-        Subscription.countDocuments({ channel: userId })
+    const [viewStats, totalLikes, subscriberCount] = await Promise.all([
+       db.video.aggregate({
+        where: { ownerId: userId },
+        _sum: { viewCount: true }
+       }),
+       db.reaction.count({
+        where: {
+            reactionType: 'like',
+            video: { ownerId: userId }
+        }
+       }),
+       db.subscription.count({
+        where: { channelId: userId }
+       }),
     ])
 
-    const stats = videoStats[0] || {
-        totalViews: 0,
-        totalLikes: 0
+    const stats = {
+        totalViews: viewStats._sum.viewCount ?? 0,
+        totalLikes: totalLikes ?? 0
     }
 
    return res
@@ -60,71 +38,60 @@ const getChannelStats = asyncHandler(async (req, res) => {
 })
 
 const getChannelVideosStats = asyncHandler(async (req, res) => {
-    const userId = req.user?._id
+    const userId = req.user?.id
     const { page = 1, limit = 10 } = req.query
 
-    if (!isValidObjectId(userId)) {
+    if (!userId) {
         throw new ApiError(400, 'User Id not found')
     }
 
     const skip = (Number(page) - 1) * Number(limit)
 
-    const videos = await  Video.aggregate([
-        {
-            $match: { owner: new mongoose.Types.ObjectId(userId)}
-        },
-        {
-            $lookup: {
-                from: 'likes',
-                localField: '_id',
-                foreignField: 'video',
-                as: 'reactions'
+    const [videos, totalVideos] = await Promise.all([
+        db.video.findMany({
+            where: { ownerId: userId },
+            orderBy: { createdAt: 'desc'},
+            skip,
+            take: Number(limit),
+            select: {
+                id: true,
+                thumbnail: true,
+                viewCount: true,
+                title: true,
+                isPublished: true,
+                createdAt: true,
             }
-        },
-        {
-            $addFields: {
-                likesCount: {
-                    $size: {
-                        $filter: {
-                            input: '$reactions',
-                            cond: { $eq: ['$$this.reactionType', 'like']}
-                        }
-                    }
-                },
-                dislikesCount: {
-                    $size: {
-                        $filter: {
-                            input: '$reactions',
-                            cond: { $eq: ['$$this.reactionType', 'dislike']}
-                        } 
-                    }
-                }
-            }
-        },            
-        {
-            $project: {
-                title: 1,
-                thumbnail: 1,
-                views: 1,
-                isPublished: 1,
-                createdAt: 1,
-                likesCount: 1,
-                dislikesCount: 1
-            }
-        },
-        { $sort: { createdAt: -1 } },
-        { $skip: skip },
-        { $limit: Number(limit)}
+        }),
+        db.video.count({
+            where: { ownerId: userId }
+        })
     ])
-    const totalVideos = await Video.countDocuments({
-        owner: new mongoose.Types.ObjectId(userId)
+
+    const reactionGroups = await db.reaction.groupBy({
+        by: ['videoId', 'reactionType'],
+        where: { videoId: { in: videos.map((v) => v.id) } },
+        _count: { _all: true },
     })
+
+    const countsByVideo = new Map();
+    for (const g of reactionGroups) {
+        const entry = countsByVideo.get(g.videoId) ?? { like: 0, dislike: 0 };
+        entry[g.reactionType] = g._count._all;
+        countsByVideo.set(g.videoId, entry);
+    }
+
+    const videoWithStats = videos.map(({ viewCount, ...v}) => ({
+        ...v,
+        views: viewCount,
+        likesCount: countsByVideo.get(v.id)?.like ?? 0,
+        dislikesCount: countsByVideo.get(v.id)?.dislike ?? 0,
+    }));
 
     return res
       .status(200)
       .json(
           new ApiResponse(200, {
-            videos,
+            videos: videoWithStats,
             pagination: {
             currentPage: Number(page),
             totalPages: Math.ceil(totalVideos / Number(limit)),
@@ -139,53 +106,41 @@ const getChannelVideo = asyncHandler(async (req, res) => {
     const { owner } = req.params
     const sortType = req.query.sortType;
 
-    if (!isValidObjectId(owner)) {
+    if (!owner) {
         throw new ApiError(400, "owner not found");
     }
 
-    const videos = await Video.aggregate([
-        {
-            $match: {
-                owner: new mongoose.Types.ObjectId(owner),
-                isPublished: true
-            }
-        },
-        {
-            $sort: { createdAt: sortType === "asc" ? 1 : -1 || -1}
-        },
-        {
-            $lookup: {
-                from: "users",
-                localField: "owner",
-                foreignField: "_id",
-                as: "owner"
-            }
-        },
-        {
-            $unwind: "$owner"
-        },
-        {
-            $project: {
-            title: 1,
-            thumbnail: 1,
-            views: 1,
-            duration: 1,
-            createdAt: 1,
-            category: 1,
-            videoFile: 1,
+    const videos = await db.video.findMany({
+        where: { ownerId: owner, isPublished: true },
+        orderBy: { createdAt: sortType },
+        select: {
+            id: true,
+            title: true,
+            thumbnail: true,
+            videoFile: true,
+            duration: true,
+            category: true,
+            viewCount: true,
+            createdAt: true,  
             owner: {
-              fullname: "$owner.fullname",
-              avatar: "$owner.avatar",
-              username: "$owner.username"
-              }
-            }
-        }
-    ])
+                select: {
+                    username: true,
+                    fullname: true,
+                    avatar: true,
+                },
+            },
+        },
+    })
+
+    const result = videos.map(({ viewCount, ...v }) => ({
+        ...v,
+        views: viewCount,
+    }));
 
     return res
         .status(200)
         .json(
-            new ApiResponse(200, videos, "Video fetched successfully")
+            new ApiResponse(200, result, "Video fetched successfully")
         )
 })
 

@@ -39,7 +39,7 @@ const PlaylistCard = ({
             
             if (playlist.videos && playlist.videos.length > 0) {
                 const firstVideo = playlist.videos[0]
-                navigate(`/watch?v=${firstVideo._id}&p=${playlistId}`)
+                navigate(`/watch?v=${firstVideo.id}&p=${playlistId}`)
             }
         } catch (error) {
             console.error('Failed to load playlist', error)

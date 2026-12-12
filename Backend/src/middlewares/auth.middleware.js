@@ -1,7 +1,7 @@
 import { ApiError } from '../utils/apiError.js';
 import { asyncHandler } from "../utils/asyncHandler.js";
 import jwt from 'jsonwebtoken'
-import { User } from "../models/user.model.js";
+import db from "../db/db.js";
 
 
 export const verifyJWT = asyncHandler(async (req, _, next) => {
@@ -14,13 +14,17 @@ export const verifyJWT = asyncHandler(async (req, _, next) => {
     
         const decodedToken = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET)
     
-        const user = await User.findById(decodedToken?._id).select("-password -refreshToken")
-    
+        const user = await db.user.findUnique({
+            where: { id: decodedToken?._id },
+            omit: { password: true, refreshToken: true },
+        });
+
         if (!user) {
             throw new ApiError(401, "Invalid Access Token")
         }
         
-        req.user = user;
+        // Add _id alias for backward compatibility with un-migrated controllers
+        req.user = { ...user, _id: user.id };
         next()
     } catch (error) {
         throw new ApiError(401, error?.message || "Invalid Access Token")
@@ -37,8 +41,12 @@ export const optionalVerifyJWT = asyncHandler(async (req, res, next) => {
         }
 
         const decoded = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET)
-        const user = await User.findById(decoded?._id).select('-password -refreshToken')
-        req.user = user || null
+        const user = await db.user.findUnique({
+            where: { id: decoded?._id },
+            omit: { password: true, refreshToken: true },
+        });
+        // Add _id alias for backward compatibility with un-migrated controllers
+        req.user = user ? { ...user, _id: user.id } : null
         next()
     } catch (error) {
         req.user = null

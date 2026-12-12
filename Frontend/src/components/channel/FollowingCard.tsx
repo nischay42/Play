@@ -23,7 +23,7 @@ const FollowingCard = ({
     subscriberId
 }: FollowingCardPayload) => {
     const { isAuthenticated } = useAppSelector((state) => state.auth)
-    const userId  = useAppSelector((state: RootState) => state.auth.user?._id)
+    const userId  = useAppSelector((state: RootState) => state.auth.user?.id)
     const toast = useToastContext()
     const [subscriberCount, setsubscriberCount] = useState(subscribersCount ?? 0)
     const [isFollowing, setIsFollowing] = useState(isSubscribed)

@@ -11,7 +11,7 @@ interface ChannelPayload {
   subscribers: number
   subscribed: number
   isSubscribed: boolean
-  _id: string
+  id: string
 }
 
 
@@ -37,13 +37,13 @@ const ChannelLayout = () => {
     fetchUser(user)
   }, [username])
    
-
+  const userName = username?.slice(1)
 
   return (
     <div className="h-screen w-full lg:px-5">
      {details && <ChannelHeader details={details} />}
       <div className="p-2 lg:p-0">
-        <Outlet context={{ channelId: details?._id, username: details?.username }} />
+        <Outlet context={{ channelId: details?.id, username: userName }} />
       </div>
     </div>
   )
