@@ -10,7 +10,7 @@ A full-stack video streaming application built with modern web technologies. Fea
 - **Video Streaming** - Adaptive quality streaming with FFmpeg processing
 - **Playlists** - Create, manage, and organize playlists; save playlists from other users
 - **Subscriptions** - Subscribe/unsubscribe to channels, manage subscribers
-- **Social Features** - Like/unlike videos, add comments, tweet updates
+- **Social Features** - Like/dislike videos and comments, add comments, tweet updates
 - **Watch Later** - Add videos to watch later queue
 - **Dashboard Analytics** - View channel statistics, video views, watch history
 
@@ -28,33 +28,36 @@ A full-stack video streaming application built with modern web technologies. Fea
 
 ### Backend
 - **Node.js & Express 5** - REST API server
-- **MongoDB & Mongoose** - NoSQL database with ODM
+- **PostgreSQL (Neon) & Prisma** - Relational database with a type-safe ORM and versioned migrations
 - **JWT** - Authentication & authorization
 - **Cloudinary** - Cloud storage for videos and images
-- **FFmpeg** - Video processing
+- **FFmpeg** - Video processing (bundled through `ffmpeg-static` and `ffprobe-static`)
 - **Multer** - File upload middleware
 - **Bcrypt** - Password hashing
 - **Cors & Cookie Parser** - Security middleware
 
 ### Database
-- **MongoDB** - Primary database (play)
-- **Collections**: users, videos, playlists, comments, likes, subscriptions, tweets, videoViews
+- **PostgreSQL** hosted on [Neon](https://neon.tech)
+- **Tables**: User, Video, WatchHistory, WatchLater, VideoView, Comment, Reaction, Playlist, PlaylistVideo, SavedPlaylist, Subscription, Tweet
+
+> The project originally used MongoDB with Mongoose. See [Database Migration](#-database-migration-mongodb--postgresql) for what changed and why.
 
 ## 📋 Prerequisites
 
 Before you begin, ensure you have installed:
-- **Node.js** (v16 or higher)
+- **Node.js** (v20.19 or higher, required by Prisma 7)
 - **npm** or **yarn**
-- **MongoDB** (local or MongoDB Atlas connection)
+- **A PostgreSQL database** (a free Neon project or a local Postgres)
 - **Cloudinary Account** (for media storage)
-- **FFmpeg** (for video processing)
+
+FFmpeg does not need a separate install.
 
 ## 🚀 Quick Start
 
 ### Clone the Repository
 ```bash
 git clone https://github.com/nischay42/Play.git
-cd play
+cd Play
 ```
 
 ### Backend Setup
@@ -74,15 +77,23 @@ Create a `.env` file in the Backend directory:
 ```env
 PORT=8000
 CORS_ORIGIN=http://localhost:5173
-MONGODB_URL=mongodb+srv://username:password@cluster.mongodb.net/play
+DIRECT_URL="postgresql://user:password@host/dbname?sslmode=require"
 ACCESS_TOKEN_SECRET=your_access_token_secret
+ACCESS_TOKEN_EXPIRY=2d
 REFRESH_TOKEN_SECRET=your_refresh_token_secret
+REFRESH_TOKEN_EXPIRY=30d
 CLOUDINARY_CLOUD_NAME=your_cloudinary_cloud_name
 CLOUDINARY_API_KEY=your_cloudinary_api_key
 CLOUDINARY_API_SECRET=your_cloudinary_api_secret
 ```
 
-#### 4. Start Backend Development Server
+#### 4. Set Up the Database
+```bash
+npx prisma generate         # generate the Prisma Client
+npx prisma migrate deploy   # create the tables in your database
+```
+
+#### 5. Start Backend Development Server
 ```bash
 npm run dev
 ```
@@ -117,13 +128,15 @@ Frontend will run on `http://localhost:5173`
 ```
 03-chai aur backend/
 ├── Backend/
+│   ├── prisma/
+│   │   ├── schema.prisma    # Database schema
+│   │   └── migrations/      # SQL migrations
 │   ├── src/
 │   │   ├── controllers/     # Business logic for each route
-│   │   ├── models/          # MongoDB schemas
 │   │   ├── routes/          # API endpoint definitions
 │   │   ├── middlewares/     # Authentication, error handling, file upload
-│   │   ├── utils/           # Helper functions (API responses, error handling)
-│   │   ├── db/              # Database connection
+│   │   ├── utils/           # Helper functions (API responses, error handling, Cloudinary)
+│   │   ├── db/              # Prisma client (PostgreSQL)
 │   │   ├── app.js           # Express app setup
 │   │   └── index.js         # Server entry point
 │   ├── public/temp/         # Temporary file storage
@@ -156,9 +169,9 @@ The backend provides RESTful API endpoints organized by resource:
 |----------|-----------|
 | **Users** | Auth, profile, subscriptions |
 | **Videos** | Upload, fetch, delete, views, search |
-| **Playlists** | Create, manage, add/remove videos |
+| **Playlists** | Create, manage, add/remove videos, save playlists |
 | **Comments** | Add, delete, manage comment threads |
-| **Likes** | Like/unlike videos |
+| **Likes** | Like/dislike videos and comments |
 | **Subscriptions** | Subscribe, get subscriber lists |
 | **Tweets** | Post, delete user tweets |
 | **Dashboard** | Channel analytics & statistics |
@@ -169,7 +182,11 @@ See [Backend README](./Backend/README.md) for detailed endpoint documentation.
 
 ### Backend
 ```bash
-npm run dev        # Start development server with Nodemon
+npm run dev                  # Start development server with Nodemon
+npx prisma migrate dev       # Create and apply a migration (development)
+npx prisma migrate deploy    # Apply migrations (production)
+npx prisma generate          # Regenerate the Prisma Client
+npx prisma studio            # Browse the database in the browser
 ```
 
 ### Frontend
@@ -182,20 +199,42 @@ npm run lint       # Run ESLint
 
 ## 🗄️ Database Schema Overview
 
-### Core Collections
-- **Users** - User accounts, authentication, profile info
-- **Videos** - Video metadata, files, views, duration
-- **Playlists** - Playlist info, video references, owners
-- **Comments** - Video comments with threads
-- **Likes** - Likes on videos and playlists
-- **Subscriptions** - Channel subscriptions
-- **Tweets** - User tweets/updates
-- **VideoViews** - Video view tracking
+### Core Tables
+- **User** - User accounts, authentication, profile info
+- **Video** - Video metadata, files, view count, duration
+- **WatchHistory / WatchLater** - Which videos a user watched or queued
+- **VideoView** - Individual view events used for analytics
+- **Comment** - Comments on videos
+- **Reaction** - Likes and dislikes on videos, comments and tweets
+- **Playlist / PlaylistVideo / SavedPlaylist** - Playlists, their videos, and playlists saved by users
+- **Subscription** - Channel subscriptions
+- **Tweet** - User tweets/updates
+
+Relations are enforced with foreign keys. The full model, relationship diagram and constraints are in the [Backend README](./Backend/README.md#%EF%B8%8F-database-schema).
+
+## 🔄 Database Migration (MongoDB → PostgreSQL)
+
+The backend was migrated from MongoDB and Mongoose to PostgreSQL and Prisma.
+
+**Why:**
+- Enforced relationships (foreign keys) instead of arrays of ids that can point at deleted records
+- Joins and counts handled by the database instead of long aggregation pipelines
+- A single schema file with versioned migrations and a type-safe client
+
+**What changed:**
+- Array fields (`watchHistory`, `watchLater`, playlist videos, saved playlists) became join tables
+- The `Like` collection became a `Reaction` table with a like/dislike enum, with one reaction allowed per user and target
+- Every controller was rewritten to use Prisma queries instead of Mongoose aggregations
+- Model methods and hooks (password hashing, token generation) moved into plain functions
+- Existing records kept their original ids, so every reference stayed valid
+- Dangling references that MongoDB had allowed were found and skipped during the data copy
+
+The full before-and-after mapping and the migration steps are in the [Backend README](./Backend/README.md#-migration-from-mongodb).
 
 ## 🔐 Authentication Flow
 
-1. User registers/logs in with email and password
-2. Backend validates credentials and returns JWT token
+1. User registers/logs in with email (or username) and password
+2. Backend validates credentials and returns JWT tokens (also set as httpOnly cookies)
 3. Frontend stores token in Redux + localStorage (redux-persist)
 4. API requests include token in Authorization header
 5. Backend middleware validates JWT on protected routes
@@ -210,7 +249,7 @@ npm run lint       # Run ESLint
 
 ### Social Features
 - Subscribe to channels
-- Like/unlike videos
+- Like/dislike videos and comments
 - Comment on videos
 - Create tweets
 - Add to playlists
@@ -251,9 +290,11 @@ npm run build
 ```
 
 ### Backend (Your preferred hosting)
-- Set environment variables
-- Deploy to Heroku, Railway, or your server
-- Ensure MongoDB is accessible
+- Set the environment variables (`DIRECT_URL`, token secrets, Cloudinary keys, `CORS_ORIGIN`)
+- Run `npx prisma generate` as part of the build
+- Run `npx prisma migrate deploy` to apply migrations to the production database
+- Deploy to Railway, Render, or your server
+- Ensure the Neon database is reachable from the host
 
 ## 🤝 Contributing
 
@@ -262,6 +303,8 @@ npm run build
 3. Commit changes (`git commit -m 'Add amazing feature'`)
 4. Push to branch (`git push origin feature/amazing-feature`)
 5. Open a Pull Request
+
+When changing the data model, edit `Backend/prisma/schema.prisma` and commit the generated migration.
 
 ## 📝 License
 
@@ -273,29 +316,33 @@ This project is licensed under the ISC License.
 
 ## 📚 Learning Resources
 
-This project was built following the "Chai aur Backend" YouTube series with JavaScript/Node.js backend development practices and patterns.
+This project was originally built following the "Chai aur Backend" YouTube series with JavaScript/Node.js backend development practices and patterns, and later migrated from MongoDB to PostgreSQL with Prisma.
 
 ## 🐛 Troubleshooting
 
 ### Port Already in Use
 ```bash
-# Kill process on port 8000
+# macOS / Linux
 lsof -ti:8000 | xargs kill -9
+
+# Windows (PowerShell)
+netstat -ano | findstr :8000
+taskkill /PID <PID> /F
 ```
 
-### MongoDB Connection Error
-- Verify MongoDB Atlas connection string
-- Check firewall/network access
-- Ensure IP whitelist is configured
+### Database Connection Error
+- Check that `DIRECT_URL` in `Backend/.env` is a clean PostgreSQL connection string
+- Copy a fresh string from the Neon console and make sure the password is included
+- Restart the server after editing `.env`
+
+### Prisma Errors
+- `Unknown argument` means the generated client is out of date. Run `npx prisma migrate dev` or `npx prisma generate` and restart
+- `Foreign key constraint violated` means a referenced record doesn't exist
 
 ### Cloudinary Upload Fails
 - Verify Cloudinary credentials
 - Check file size limits
 - Ensure account has upload permissions
-
-### FFmpeg Not Found
-- Install FFmpeg globally
-- Update FFMPEG_PATH in .env
 
 ## 📞 Support
 
